@@ -352,11 +352,14 @@ def render_coverage_tab(hospitals: list[dict]) -> None:
         return ""
 
     service_cols = [c for c in df.columns if c not in ("Hospital", "Total")]
-    styler = (
-        df.style.map(_style_cells, subset=service_cols)
-        .set_properties(**{"font-size": "0.8rem"})
-    )
-    st.dataframe(styler, width="stretch", height=560)
+    try:
+        styler = (
+            df.style.map(_style_cells, subset=service_cols)
+            .set_properties(**{"font-size": "0.8rem"})
+        )
+        st.dataframe(styler, width="stretch", height=560)
+    except Exception:
+        st.dataframe(df, width="stretch", height=560)
 
 
 def main() -> None:
