@@ -7,7 +7,7 @@ Interactive Streamlit app showing hospital-based telehealth services across all 
 - Click any pin for a popup listing all telehealth services
 - Sidebar filters by region and by specific service
 - Hospital list panel with quick-scan service tags
-- Summary metrics at the top
+- Summary metrics at the top (including Teladoc TV Pro cart counts from hardware inventory)
 
 ## Local setup
 
@@ -28,7 +28,9 @@ Share that URL with anyone at Northwell — no login required.
 
 ## Updating hospital data
 
-All hospital info lives in `data.py`. To add a hospital:
+Hospital locations and telehealth services live in `data.py`. Teladoc TV Pro cart
+counts are loaded from `data/teladoc_carts.csv` (exported from the hardware master
+spreadsheet). To add a hospital:
 
 ```python
 {
