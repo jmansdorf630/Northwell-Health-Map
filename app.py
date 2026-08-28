@@ -3,7 +3,7 @@ from __future__ import annotations
 import base64
 import csv
 import io
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 
 import streamlit as st
@@ -11,6 +11,7 @@ import streamlit.components.v1 as components
 from streamlit_folium import st_folium
 
 from data import DATA_LAST_UPDATED, HOSPITALS
+from hardware_data import enrich_hospitals, unmapped_site_counts, total_teladoc_devices
 from map_utils import (
     BADGE_BG,
     MAP_HEIGHT,
@@ -18,6 +19,7 @@ from map_utils import (
     build_map,
     coverage_matrix,
     service_count,
+    teladoc_device_count,
 )
 
 st.set_page_config(
@@ -51,7 +53,7 @@ def all_services() -> list[str]:
 
 @st.cache_data
 def hospitals_by_name() -> dict[str, dict]:
-    return {h["name"]: h for h in HOSPITALS}
+    return {h["name"]: h for h in enrich_hospitals(HOSPITALS)}
 
 
 st.markdown(
@@ -182,6 +184,11 @@ def sort_hospitals(hospitals: list[dict], sort_by: str) -> list[dict]:
         return sorted(hospitals, key=lambda h: h["name"].lower())
     if sort_by == "Region":
         return sorted(hospitals, key=lambda h: (h["region"].lower(), h["name"].lower()))
+    if sort_by == "Number of Teladoc devices":
+        return sorted(
+            hospitals,
+            key=lambda h: (-teladoc_device_count(h), h["name"].lower()),
+        )
     if sort_by == "Number of services":
         return sorted(
             hospitals,
@@ -194,11 +201,21 @@ def sort_hospitals(hospitals: list[dict], sort_by: str) -> list[dict]:
 def filtered_to_csv(hospitals: list[dict]) -> str:
     buf = io.StringIO()
     writer = csv.writer(buf)
-    writer.writerow(["name", "region", "lat", "lng", "services", "service_count"])
+    writer.writerow(
+        ["name", "region", "lat", "lng", "teladoc_devices", "services", "service_count"]
+    )
     for h in hospitals:
         services = "" if h["services"] == ["TBD"] else "; ".join(h["services"])
         writer.writerow(
-            [h["name"], h["region"], h["lat"], h["lng"], services, service_count(h)]
+            [
+                h["name"],
+                h["region"],
+                h["lat"],
+                h["lng"],
+                teladoc_device_count(h),
+                services,
+                service_count(h),
+            ]
         )
     return buf.getvalue()
 
@@ -223,6 +240,13 @@ def render_hospital_list(hospitals: list[dict], selected_name: str | None) -> No
                 f'<span class="tag{"" if not tbd else " tag-tbd"}">{s}</span>'
                 for s in preview
             )
+            devices = teladoc_device_count(h)
+            device_meta = (
+                f'<div style="font-size:0.75rem;color:#185FA5;margin-top:4px;">'
+                f"{devices} Teladoc TV Pro cart{'s' if devices != 1 else ''}</div>"
+                if devices
+                else '<div style="font-size:0.75rem;color:#888;margin-top:4px;">No Teladoc carts listed</div>'
+            )
 
             st.markdown(
                 f"""
@@ -230,6 +254,7 @@ def render_hospital_list(hospitals: list[dict], selected_name: str | None) -> No
                     <span class="region-badge" style="background:{badge_bg};color:{badge_fg};">{h['region']}</span>
                     <h4>{h['name']}</h4>
                     <div>{tags}</div>
+                    {device_meta}
                 </div>
                 """,
                 unsafe_allow_html=True,
@@ -391,9 +416,15 @@ def main() -> None:
                 "Name",
                 "Region",
                 "Number of services",
+                "Number of Teladoc devices",
             ],
             key="sort_by",
         )
+
+        unmapped = unmapped_site_counts()
+        if unmapped:
+            parts = ", ".join(f"{site} ({n})" for site, n in sorted(unmapped.items()))
+            st.caption(f"Carts at non-map sites: {parts}")
 
         st.markdown("---")
         st.markdown("### About")
@@ -408,9 +439,11 @@ def main() -> None:
     search = st.session_state.search
     sort_by = st.session_state.sort_by
 
-    filtered = sort_hospitals(
-        filter_hospitals(regions, services, match_mode, search),
-        sort_by,
+    filtered = enrich_hospitals(
+        sort_hospitals(
+            filter_hospitals(regions, services, match_mode, search),
+            sort_by,
+        )
     )
 
     # Clear selection when filters hide the selected hospital.
@@ -439,8 +472,9 @@ def main() -> None:
     )
     active_regions = len({h["region"] for h in filtered})
     fully_active = len([h for h in filtered if "TBD" not in h["services"]])
+    teladoc_carts = total_teladoc_devices(filtered)
 
-    c1, c2, c3, c4 = st.columns(4)
+    c1, c2, c3, c4, c5 = st.columns(5)
     c1.markdown(
         f"""
         <div class="metric-card">
@@ -452,12 +486,20 @@ def main() -> None:
     c2.markdown(
         f"""
         <div class="metric-card">
+            <div class="num">{teladoc_carts}</div>
+            <div class="label">Teladoc TV Pro carts</div>
+        </div>""",
+        unsafe_allow_html=True,
+    )
+    c3.markdown(
+        f"""
+        <div class="metric-card">
             <div class="num">{total_services}</div>
             <div class="label">Unique services</div>
         </div>""",
         unsafe_allow_html=True,
     )
-    c3.markdown(
+    c4.markdown(
         f"""
         <div class="metric-card">
             <div class="num">{active_regions}</div>
@@ -465,7 +507,7 @@ def main() -> None:
         </div>""",
         unsafe_allow_html=True,
     )
-    c4.markdown(
+    c5.markdown(
         f"""
         <div class="metric-card" title="Hospitals whose service list does not include TBD (service programs are defined).">
             <div class="num">{fully_active}</div>

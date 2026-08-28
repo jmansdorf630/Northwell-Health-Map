@@ -58,8 +58,26 @@ def marker_radius(hospital: dict, *, min_r: int = 8, max_r: int = 18) -> int:
     return int(round(min_r + t * (max_r - min_r)))
 
 
+def teladoc_device_count(hospital: dict) -> int:
+    return int(hospital.get("teladoc_devices", 0) or 0)
+
+
+def _marker_tooltip(hospital: dict) -> str:
+    devices = teladoc_device_count(hospital)
+    if devices:
+        return f"{hospital['name']} · {devices} Teladoc cart{'s' if devices != 1 else ''}"
+    return hospital["name"]
+
+
 def _popup_html(hospital: dict) -> str:
     tbd = hospital["services"] == ["TBD"]
+    devices = teladoc_device_count(hospital)
+    device_line = (
+        f'<div style="font-size:12px;color:#185FA5;margin-bottom:8px;font-weight:600;">'
+        f"Teladoc TV Pro carts: {devices}</div>"
+        if devices
+        else '<div style="font-size:12px;color:#888;margin-bottom:8px;">Teladoc TV Pro carts: 0</div>'
+    )
     if tbd:
         services_html = '<span style="color:#888;font-size:12px;">Programs TBD</span>'
     else:
@@ -71,8 +89,9 @@ def _popup_html(hospital: dict) -> str:
     return f"""
     <div style="font-family:sans-serif;min-width:220px;max-width:280px;">
         <div style="font-weight:700;font-size:14px;margin-bottom:6px;color:#1a1a1a;">{hospital['name']}</div>
-        <div style="font-size:11px;color:#666;margin-bottom:8px;font-weight:600;text-transform:uppercase;
+        <div style="font-size:11px;color:#666;margin-bottom:6px;font-weight:600;text-transform:uppercase;
             letter-spacing:0.05em;">{hospital['region']} Region</div>
+        {device_line}
         <div style="border-top:1px solid #eee;padding-top:8px;">{services_html}</div>
     </div>
     """
@@ -154,7 +173,7 @@ def build_map(
         folium.Marker(
             location=[h["lat"], h["lng"]],
             popup=folium.Popup(_popup_html(h), max_width=300, show=open_popup),
-            tooltip=h["name"],
+            tooltip=_marker_tooltip(h),
             icon=_div_icon(h, selected=is_selected),
         ).add_to(cluster)
 
