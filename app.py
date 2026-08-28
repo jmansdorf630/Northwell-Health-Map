@@ -3,6 +3,7 @@ import folium
 from branca.element import MacroElement, Template
 from streamlit_folium import st_folium
 from data import HOSPITALS
+from hardware_data import enrich_hospitals, total_teladoc_devices, unmapped_site_counts
 
 
 class RegionLegend(MacroElement):
@@ -186,13 +187,22 @@ with st.sidebar:
     selected_services = st.multiselect("Filter by service", all_services)
 
     st.markdown("---")
+    unmapped = unmapped_site_counts()
+    if unmapped:
+        parts = ", ".join(f"{site} ({n})" for site, n in sorted(unmapped.items()))
+        st.caption(f"Carts at non-map sites: {parts}")
+
     st.markdown("### About")
-    st.caption("Northwell Health hospital-based telehealth footprint across all regions. Hover over pins for details.")
+    st.caption(
+        "Northwell Health hospital-based telehealth footprint across all regions. "
+        "Hover over pins for details. Teladoc TV Pro cart counts from hardware inventory (Aug 2026)."
+    )
 
 # ── Filter logic ─────────────────────────────────────────────────────────────
 filtered = [h for h in HOSPITALS if h["region"] in selected_regions]
 if selected_services:
     filtered = [h for h in filtered if any(s in h["services"] for s in selected_services)]
+filtered = enrich_hospitals(filtered)
 
 # ── Header + metrics ─────────────────────────────────────────────────────────
 st.markdown("## 🏥 Northwell Health — Telehealth Footprint")
@@ -200,13 +210,15 @@ st.markdown("## 🏥 Northwell Health — Telehealth Footprint")
 total_hospitals = len(filtered)
 total_services = len(set(s for h in filtered for s in h["services"] if s != "TBD"))
 active_regions = len(set(h["region"] for h in filtered))
+teladoc_carts = total_teladoc_devices(filtered)
 
-c1, c2, c3, c4 = st.columns(4)
+c1, c2, c3, c4, c5 = st.columns(5)
 for col, num, label in [
     (c1, total_hospitals, "Hospitals shown"),
-    (c2, total_services, "Unique services"),
-    (c3, active_regions, "Regions"),
-    (c4, len([h for h in filtered if "TBD" not in h["services"]]), "Fully active"),
+    (c2, teladoc_carts, "Teladoc TV Pro carts"),
+    (c3, total_services, "Unique services"),
+    (c4, active_regions, "Regions"),
+    (c5, len([h for h in filtered if "TBD" not in h["services"]]), "Fully active"),
 ]:
     col.markdown(f"""
     <div class="metric-card">
@@ -245,12 +257,25 @@ with map_col:
             for s in h["services"]
         ) if not tbd else '<span style="color:#888;font-size:12px;">Programs TBD</span>'
 
+        devices = h.get("teladoc_devices", 0)
+        if devices:
+            device_html = (
+                f'<div style="font-size:12px;color:#185FA5;margin-top:8px;font-weight:600;">'
+                f"{devices} Teladoc TV Pro cart{'s' if devices != 1 else ''}</div>"
+            )
+        else:
+            device_html = (
+                '<div style="font-size:12px;color:#888;margin-top:8px;">'
+                "No Teladoc carts listed</div>"
+            )
+
         popup_html = f"""
         <div style="font-family:sans-serif;min-width:220px;max-width:280px;">
             <div style="font-weight:700;font-size:14px;margin-bottom:6px;color:#1a1a1a;">{h['name']}</div>
             <div style="font-size:11px;color:#666;margin-bottom:8px;font-weight:600;text-transform:uppercase;
                 letter-spacing:0.05em;">{h['region']} Region</div>
-            <div style="border-top:1px solid #eee;padding-top:8px;">{services_html}</div>
+            {device_html}
+            <div style="border-top:1px solid #eee;padding-top:8px;margin-top:8px;">{services_html}</div>
         </div>
         """
 
@@ -278,9 +303,21 @@ with list_col:
             for s in h["services"][:6]
         )
         more = f'<span style="font-size:0.75rem;color:#888;"> +{len(h["services"])-6} more</span>' if len(h["services"]) > 6 else ""
+        devices = h.get("teladoc_devices", 0)
+        if devices:
+            device_meta = (
+                f'<div style="font-size:0.75rem;color:#185FA5;margin-top:4px;">'
+                f"{devices} Teladoc TV Pro cart{'s' if devices != 1 else ''}</div>"
+            )
+        else:
+            device_meta = (
+                '<div style="font-size:0.75rem;color:#888;margin-top:4px;">'
+                "No Teladoc carts listed</div>"
+            )
         st.markdown(f"""
         <div class="hospital-card">
             <span class="region-badge" style="background:{badge_bg};color:{badge_fg};">{h['region']}</span>
             <h4>{h['name']}</h4>
             <div>{tags}{more}</div>
+            {device_meta}
         </div>""", unsafe_allow_html=True)
